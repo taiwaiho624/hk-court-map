@@ -21,25 +21,36 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchFeed(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "application/json, text/plain, */*"
-      },
-      signal: controller.signal
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const json = await res.json();
-    if (!Array.isArray(json)) throw new Error("Unexpected non-array response");
-    return json;
-  } finally {
-    clearTimeout(timer);
+async function fetchFeed(url, attempts = 2) {
+  let lastErr;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Accept": "application/json, text/plain, */*",
+          "Accept-Encoding": "gzip, deflate, br"
+        },
+        signal: controller.signal
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      const json = await res.json();
+      if (!Array.isArray(json)) throw new Error("Unexpected non-array response");
+      return json;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < attempts) {
+        console.warn(`[Build] Attempt ${attempt} failed (${err.message}), retrying in 3s...`);
+        await sleep(3000);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastErr;
 }
 
 function copyStaticFiles(targetDir) {
@@ -47,8 +58,59 @@ function copyStaticFiles(targetDir) {
   for (const file of ["index.html", "styles.css", "app.js"]) {
     fs.copyFileSync(path.join(PUBLIC_DIR, file), path.join(targetDir, file));
   }
-  // Prevent Jekyll processing on GitHub Pages
   fs.writeFileSync(path.join(targetDir, ".nojekyll"), "", "utf8");
+}
+
+function loadFallbackDay(dateStr) {
+  const file = path.join(FALLBACK_DATA_DIR, `${dateStr}.json`);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function mergeMissingSportsFromFallback(payload, missingSports, fallbackDay) {
+  if (!fallbackDay || !Array.isArray(fallbackDay.venues) || missingSports.length === 0) {
+    return payload;
+  }
+  const missingSet = new Set(missingSports);
+  const extraVenues = fallbackDay.venues.filter((v) => missingSet.has(v.sport));
+  if (!extraVenues.length) return payload;
+
+  payload.venues = payload.venues.concat(extraVenues);
+  payload.venues.sort(
+    (a, b) => b.bookedRate - a.bookedRate || a.venueNameTC.localeCompare(b.venueNameTC, "zh-HK")
+  );
+
+  // Recalculate summary
+  let basketballVenues = 0;
+  let soccerVenues = 0;
+  let totalSlots = 0;
+  let bookedSlots = 0;
+  let availableSlots = 0;
+  for (const v of payload.venues) {
+    if (v.sport === "basketball") basketballVenues++;
+    if (v.sport === "soccer") soccerVenues++;
+    totalSlots += v.totalSlots || 0;
+    bookedSlots += v.bookedSlots || 0;
+    availableSlots += v.availableSlots || 0;
+  }
+  payload.summary = {
+    totalVenues: payload.venues.length,
+    basketballVenues,
+    soccerVenues,
+    totalSlots,
+    bookedSlots,
+    availableSlots
+  };
+  for (const sport of missingSports) {
+    if (!payload.lastUpdated[sport] && fallbackDay.lastUpdated?.[sport]) {
+      payload.lastUpdated[sport] = fallbackDay.lastUpdated[sport];
+    }
+  }
+  return payload;
 }
 
 function copyExistingFallbackData(targetDataDir) {
@@ -108,7 +170,7 @@ async function main() {
 
   const hasFresh = Boolean(rawBySport.basketball || rawBySport.soccer);
   if (!hasFresh) {
-    console.warn("[Build] No live/cache data available; attempting to preserve committed public/data snapshot...");
+    console.warn("[Build] No live/cache data available; preserving committed public/data snapshot...");
     const copied = copyExistingFallbackData(DIST_DATA_DIR);
     if (!copied) {
       throw new Error("Could not fetch SmartPLAY data and no fallback snapshot exists.");
@@ -117,6 +179,7 @@ async function main() {
     return;
   }
 
+  const missingSports = Object.keys(FEEDS_META).filter((k) => !rawBySport[k]);
   const dates = getAllAvailableDates(rawBySport);
   const targetDirs = SAVE_TO_PUBLIC ? [DIST_DATA_DIR, FALLBACK_DATA_DIR] : [DIST_DATA_DIR];
 
@@ -142,21 +205,24 @@ async function main() {
       .map(([k, e]) => `${FEEDS_META[k].labelTC}: ${e}`)
   };
 
-  for (const dir of targetDirs) {
-    fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify(indexManifest), "utf8");
-  }
-
   for (const d of dates) {
-    const payload = buildVenuesPayload({
+    let payload = buildVenuesPayload({
       rawBySport,
       lastFetchedAt,
       lastError,
       requestedDate: d
     });
+    if (missingSports.length > 0) {
+      payload = mergeMissingSportsFromFallback(payload, missingSports, loadFallbackDay(d));
+    }
     const serialized = JSON.stringify(payload);
     for (const dir of targetDirs) {
       fs.writeFileSync(path.join(dir, `${d}.json`), serialized, "utf8");
     }
+  }
+
+  for (const dir of targetDirs) {
+    fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify(indexManifest), "utf8");
   }
 
   console.log(`[Build] Generated static site in dist/ for ${dates.length} dates (${dates[0]} .. ${dates[dates.length - 1]}).`);
