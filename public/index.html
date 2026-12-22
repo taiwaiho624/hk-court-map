@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港康文署球場即日租訂地圖｜籃球・足球場 Book 場查詢</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileSidebarToggle" class="icon-btn mobile-only" aria-label="展開篩選欄">☰</button>
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">🏟️</div>
+          <div>
+            <h1>香港政府球場即日租訂地圖</h1>
+            <p class="brand-sub">康文署 SmartPLAY 實時數據・籃球場 ＆ 草地足球場</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div id="datePills" class="date-pills" role="tablist" aria-label="選擇日期">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="statusBadge" class="status-badge status-loading" title="數據來源及更新時間">
+          <span class="status-dot"></span>
+          <span id="statusText">載入中...</span>
+        </div>
+        <select id="basemapSelect" class="select-compact" aria-label="地圖樣式">
+          <option value="voyager">簡約地圖</option>
+          <option value="osm">繁中詳細地圖</option>
+          <option value="dark">深色地圖</option>
+        </select>
+        <button id="refreshBtn" class="btn-refresh" title="重新向康文署拉取最新數據">
+          <span class="refresh-icon">↻</span>
+          <span class="hide-sm">更新</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <main class="main-layout">
+      <!-- Left Sidebar -->
+      <aside id="sidebar" class="sidebar">
+        <!-- Summary KPIs -->
+        <section class="kpi-strip" aria-label="統計摘要">
+          <div class="kpi-card">
+            <span class="kpi-label">顯示場地</span>
+            <strong id="kpiVenues" class="kpi-value">--</strong>
+          </div>
+          <div class="kpi-card kpi-booked">
+            <span class="kpi-label">已被 Book 節數</span>
+            <strong id="kpiBooked" class="kpi-value">--</strong>
+          </div>
+          <div class="kpi-card kpi-avail">
+            <span class="kpi-label">仍有空場節數</span>
+            <strong id="kpiAvail" class="kpi-value">--</strong>
+          </div>
+        </section>
+
+        <!-- Filters -->
+        <section class="filters-box">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input id="searchInput" type="search" placeholder="搜尋場地名、地區或地址（例：花園街、維園）" autocomplete="off" />
+          </div>
+
+          <div class="segmented" role="group" aria-label="球類篩選">
+            <button class="seg-btn active" data-sport="all">全部場地</button>
+            <button class="seg-btn" data-sport="basketball">🏀 籃球場</button>
+            <button class="seg-btn" data-sport="soccer">⚽ 草地足球場</button>
+          </div>
+
+          <div class="filter-row">
+            <select id="districtSelect" class="select-input" aria-label="篩選地區">
+              <option value="all">全港 18 區</option>
+            </select>
+            <select id="statusFilterSelect" class="select-input" aria-label="篩選租訂狀態">
+              <option value="all">全部狀態</option>
+              <option value="hasBooked">有比人 Book 嘅場</option>
+              <option value="full">全時段已被 Book 滿</option>
+              <option value="available">仲有空場可 Book</option>
+            </select>
+          </div>
+
+          <div class="time-filter-wrap">
+            <span class="time-filter-label">時段篩選：</span>
+            <div class="time-pills" role="group" aria-label="時段篩選">
+              <button class="pill-btn active" data-period="all">全日</button>
+              <button class="pill-btn" data-period="now">⚡ 而家</button>
+              <button class="pill-btn" data-period="morning">早上</button>
+              <button class="pill-btn" data-period="afternoon">下午</button>
+              <button class="pill-btn" data-period="evening">晚上</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Error / Info Banner -->
+        <div id="alertBanner" class="alert-banner hidden"></div>
+
+        <!-- Venue List Header -->
+        <div class="list-header">
+          <span id="listCountText">載入場地中...</span>
+          <select id="sortSelect" class="sort-select" aria-label="排序方式">
+            <option value="bookedRateDesc">按爆滿程度排序</option>
+            <option value="bookedDesc">按已 Book 節數排序</option>
+            <option value="availDesc">按空場數目排序</option>
+            <option value="nameAsc">按場地名稱排序</option>
+          </select>
+        </div>
+
+        <!-- Scrollable Venue List -->
+        <div id="venueList" class="venue-list">
+          <div class="empty-state">
+            <div class="spinner"></div>
+            <p>正在從康文署 SmartPLAY 讀取即時場地租訂數據...</p>
+          </div>
+        </div>
+
+        <!-- Data Source Footnote -->
+        <footer class="sidebar-footer">
+          <p>
+            資料來源：<a href="https://data.gov.hk" target="_blank" rel="noopener">DATA.GOV.HK</a> / 康文署 SmartPLAY 公開數據（約每 5 分鐘更新）。「已 Book」代表該節可供租訂場數為 0（已訂滿或作團體／維修用途）；免費街場不包含於此實時介面。
+          </p>
+        </footer>
+      </aside>
+
+      <!-- Map Container -->
+      <section class="map-section">
+        <div id="map" class="map-canvas"></div>
+
+        <!-- Map Floating Action Buttons -->
+        <div class="map-controls">
+          <button id="locateBtn" class="map-ctrl-btn" title="定位到我附近">📍 附近球場</button>
+          <button id="resetViewBtn" class="map-ctrl-btn" title="重設顯示全港">🗺️ 全港</button>
+        </div>
+
+        <!-- Map Legend -->
+        <div class="map-legend" aria-label="圖例">
+          <div class="legend-title">圖例（按所選時段）</div>
+          <div class="legend-items">
+            <span class="legend-item"><i class="dot dot-full"></i>全滿 (0空場)</span>
+            <span class="legend-item"><i class="dot dot-busy"></i>大多已訂 (≥70%)</span>
+            <span class="legend-item"><i class="dot dot-avail"></i>有空場</span>
+          </div>
+        </div>
+
+        <!-- Floating Venue Detail Drawer -->
+        <aside id="detailPanel" class="detail-panel hidden" aria-live="polite">
+          <div class="detail-header">
+            <div class="detail-title-group">
+              <div class="detail-badges">
+                <span id="detailSportBadge" class="badge"></span>
+                <span id="detailDistrictBadge" class="badge badge-neutral"></span>
+                <span id="detailStatusBadge" class="badge"></span>
+              </div>
+              <h2 id="detailTitle"></h2>
+              <p id="detailSubTitle" class="detail-subtitle"></p>
+            </div>
+            <button id="closeDetailBtn" class="close-btn" aria-label="關閉詳情">✕</button>
+          </div>
+
+          <div class="detail-body">
+            <!-- Venue Info & Links -->
+            <div class="detail-meta">
+              <div id="detailAddress" class="meta-line"></div>
+              <div id="detailPhone" class="meta-line"></div>
+              <div class="detail-actions">
+                <a id="detailGoogleMaps" class="action-link" target="_blank" rel="noopener">📍 Google 地圖導航</a>
+                <a href="https://www.smartplay.lcsd.gov.hk/" class="action-link action-primary" target="_blank" rel="noopener">📅 前往 SmartPLAY 訂場</a>
+              </div>
+            </div>
+
+            <!-- Booked Slots Highlight Section -->
+            <div class="booked-highlight-box">
+              <div class="section-head">
+                <h3 id="bookedSectionTitle">🔴 已被 Book 滿時段</h3>
+                <span id="bookedRatioChip" class="ratio-chip"></span>
+              </div>
+              <div id="bookedChipsContainer" class="booked-chips"></div>
+            </div>
+
+            <!-- Full Per-Facility Timeline -->
+            <div class="timeline-section">
+              <div class="section-head">
+                <h3>🕒 完整分場時間表</h3>
+                <label class="toggle-past">
+                  <input id="hidePastCheckbox" type="checkbox" />
+                  <span>隱藏已過時段</span>
+                </label>
+              </div>
+              <div id="facilitiesTimeline" class="facilities-timeline"></div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./app.js"></script>
+</body>
+</html>

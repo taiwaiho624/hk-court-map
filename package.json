@@ -1,0 +1,10 @@
+{
+  "name": "hk-court-map",
+  "version": "1.0.0",
+  "description": "香港康文署籃球場及足球場即日租訂地圖 (LCSD SmartPLAY Open Data Map)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/build-static.js"
+  }
+}
