@@ -3,17 +3,67 @@
   const HK_DEFAULT_ZOOM = 12;
 
   const BASEMAPS = {
-    voyager: {
-      url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-      attribution: "&copy; OpenStreetMap &copy; CARTO"
+    landsd: {
+      layers: [
+        {
+          url: "https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/{z}/{x}/{y}.png",
+          options: {
+            minZoom: 10,
+            maxZoom: 20,
+            attribution: "&copy; 香港特別行政區政府地政總署 Lands Department"
+          }
+        },
+        {
+          url: "https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/WGS84/{z}/{x}/{y}.png",
+          options: {
+            minZoom: 10,
+            maxZoom: 20,
+            attribution: ""
+          }
+        }
+      ]
+    },
+    satellite: {
+      layers: [
+        {
+          url: "https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/imagery/WGS84/{z}/{x}/{y}.png",
+          options: {
+            minZoom: 10,
+            maxZoom: 20,
+            attribution: "&copy; 香港特別行政區政府地政總署 Lands Department"
+          }
+        },
+        {
+          url: "https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/WGS84/{z}/{x}/{y}.png",
+          options: {
+            minZoom: 10,
+            maxZoom: 20,
+            attribution: ""
+          }
+        }
+      ]
     },
     osm: {
-      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      attribution: "&copy; OpenStreetMap contributors"
+      layers: [
+        {
+          url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          options: {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors"
+          }
+        }
+      ]
     },
-    dark: {
-      url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      attribution: "&copy; OpenStreetMap &copy; CARTO"
+    esri: {
+      layers: [
+        {
+          url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+          options: {
+            maxZoom: 19,
+            attribution: "Tiles &copy; Esri"
+          }
+        }
+      ]
     }
   };
 
@@ -73,25 +123,24 @@
   const map = L.map("map", {
     center: HK_CENTER,
     zoom: HK_DEFAULT_ZOOM,
+    minZoom: 10,
+    maxZoom: 19,
     zoomControl: true
   });
 
-  let tileLayer = L.tileLayer(BASEMAPS.voyager.url, {
-    maxZoom: 19,
-    attribution: BASEMAPS.voyager.attribution
-  }).addTo(map);
-
+  const basemapGroup = L.layerGroup().addTo(map);
   const markerLayer = L.layerGroup().addTo(map);
   const markersById = new Map();
 
   function setBasemap(key) {
-    const cfg = BASEMAPS[key] || BASEMAPS.voyager;
-    if (tileLayer) map.removeLayer(tileLayer);
-    tileLayer = L.tileLayer(cfg.url, {
-      maxZoom: 19,
-      attribution: cfg.attribution
-    }).addTo(map);
+    const cfg = BASEMAPS[key] || BASEMAPS.landsd;
+    basemapGroup.clearLayers();
+    for (const def of cfg.layers) {
+      L.tileLayer(def.url, def.options).addTo(basemapGroup);
+    }
   }
+
+  setBasemap("landsd");
 
   // Helper: Check if a slot falls in selected time period
   function slotMatchesPeriod(slot, period, isToday, nowTimeHK) {
